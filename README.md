@@ -103,7 +103,7 @@ Condition `Ready` is True with reason `Synced`. Otherwise the reason is one of:
 | Reason | Meaning |
 |---|---|
 | `ClusterNotFound`, `ClusterNotReady` | The operator waits, and sends hoglake nothing. |
-| `Conflict` | Another `HoglakeCatalog` already claims this catalog on this cluster. The oldest object wins; the others take over when it is deleted. |
+| `Conflict` | Another `HoglakeCatalog` already claims this catalog on this cluster. The oldest object wins; the next oldest takes over when it is deleted, and applies its own options at once, retention included. Delete objects stuck in `Conflict` rather than leaving them waiting: re-creating the owner (for example with `kubectl replace --force`) hands the catalog to them. |
 | `DataPathMismatch` | The catalog exists with a different `data_path`. The operator changes nothing. |
 | `Refused` | hoglake refused the request; the message carries hoglake's error code and detail. |
 | `BackendUnavailable` | hoglake answered 5xx or couldn't be reached. The operator retries with backoff. |
