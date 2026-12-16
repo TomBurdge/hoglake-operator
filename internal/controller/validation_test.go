@@ -117,6 +117,10 @@ var _ = Describe("Validation", func() {
 		Entry("auth.mode: Local", `spec: {auth: {mode: Local}}`, ""),
 		Entry("env HOGLAKE_S3_REGION", `spec: {env: [{name: HOGLAKE_S3_REGION, value: x}]}`, "operator-owned"),
 		Entry("env HOGLAKE_AUTH_ISSUER", `spec: {env: [{name: HOGLAKE_AUTH_ISSUER, value: x}]}`, "operator-owned"),
+		Entry("name with a dot", `metadata: {name: my.lake}`, "metadata.name"),
+		Entry("name starting with a digit", `metadata: {name: 1lake}`, "metadata.name"),
+		Entry("name of 58 characters", `metadata: {name: `+strings.Repeat("a", 58)+`}`, "metadata.name"),
+		Entry("name of 57 characters", `metadata: {name: `+strings.Repeat("a", 57)+`}`, ""),
 		Entry("env HOGLAKE_COMPACTION_INTERVAL_MS", `spec: {env: [{name: HOGLAKE_COMPACTION_INTERVAL_MS, value: "1000"}]}`, ""),
 	)
 
