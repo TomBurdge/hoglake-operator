@@ -9,6 +9,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"time"
 
@@ -229,8 +230,15 @@ func (r *HoglakeClusterReconciler) applyChildren(ctx context.Context, c *hoglake
 func (r *HoglakeClusterReconciler) applyDeployment(ctx context.Context, c *hoglakev1alpha1.HoglakeCluster, want *appsv1.Deployment) error {
 	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: want.Name, Namespace: want.Namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, d, func() error {
+		// Keep pod-template annotations others set, such as kubectl rollout restart's; ours win.
+		annotations := maps.Clone(d.Spec.Template.Annotations)
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		maps.Copy(annotations, want.Spec.Template.Annotations)
 		d.Labels = want.Labels
 		d.Spec = want.Spec
+		d.Spec.Template.Annotations = annotations
 		return controllerutil.SetControllerReference(c, d, r.Scheme)
 	})
 	return err

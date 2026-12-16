@@ -319,6 +319,18 @@ var _ = Describe("HoglakeCluster controller", func() {
 			Should(And(Not(BeNil()), HaveField("Status", metav1.ConditionTrue)))
 	})
 
+	It("keeps kubectl rollout restart's annotation on the server pods", func() {
+		createCluster(ns, hoglakev1alpha1.AuthModeDisabled)
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "lake-api"}}
+		Eventually(secretHashOf(ns)).ShouldNot(BeEmpty())
+		const restartedAt = "kubectl.kubernetes.io/restartedAt"
+		updateWith(d, func(d *appsv1.Deployment) { d.Spec.Template.Annotations[restartedAt] = "2026-12-16T15:00:00Z" })
+		Consistently(func() map[string]string {
+			_ = k8sClient.Get(ctx, key(ns, "lake-api"), d)
+			return d.Spec.Template.Annotations
+		}, 2*time.Second).Should(And(HaveKeyWithValue(restartedAt, "2026-12-16T15:00:00Z"), HaveKey(render.SecretHashAnnotation)))
+	})
+
 	It("reverts a hand edit of the server Deployment", func() {
 		createCluster(ns, hoglakev1alpha1.AuthModeDisabled)
 		d := &appsv1.Deployment{}
