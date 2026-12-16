@@ -1,0 +1,7 @@
+apiVersion: hoglake.tomburdge.github.io/v1alpha1
+kind: HoglakeCatalog
+metadata:
+  name: demo
+spec:
+  clusterRef: {name: lake}
+  dataPath: s3://hoglake/demo/
