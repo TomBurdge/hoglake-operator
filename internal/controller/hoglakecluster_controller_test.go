@@ -11,6 +11,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -44,7 +45,14 @@ var _ = Describe("HoglakeCluster Controller", func() {
 						Name:      resourceName,
 						Namespace: resourceNamespace,
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: hoglakev1alpha1.HoglakeClusterSpec{
+						Image: pinnedServerImage,
+						Postgres: hoglakev1alpha1.PostgresSpec{
+							JDBCURL:              "jdbc:postgresql://pg:5432/hoglake",
+							CredentialsSecretRef: corev1.LocalObjectReference{Name: "pg-creds"},
+						},
+						Webui: hoglakev1alpha1.WebuiSpec{Image: pinnedWebuiImage},
+					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}
