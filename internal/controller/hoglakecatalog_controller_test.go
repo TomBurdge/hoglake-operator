@@ -230,15 +230,43 @@ var _ = Describe("HoglakeCatalog controller", func() {
 
 	It("gives a contested catalog to the older object, then to the other when it goes", func() {
 		readyCluster(ns, hoglakev1alpha1.AuthModeDisabled)
+		// The older object sorts after the newer one by name, so only its age can make it the owner.
+		createCatalog(ns, "zeta", func(c *hoglakev1alpha1.HoglakeCatalog) { c.Spec.Name = demo })
+		Eventually(catalogReady(ns, "zeta")).Should(synced())
+		time.Sleep(1100 * time.Millisecond) // creationTimestamp has one-second resolution
+		createCatalog(ns, demo)
+		Eventually(catalogReady(ns, demo)).Should(haveCondition(metav1.ConditionFalse, "Conflict"))
+		Consistently(catalogReady(ns, "zeta"), time.Second).Should(synced())
+
+		Expect(k8sClient.Delete(ctx, testCatalog(ns, "zeta"))).To(Succeed())
+		Eventually(catalogReady(ns, demo)).Should(synced())
+		Expect(fake.Count("POST", "")).To(Equal(1))
+	})
+
+	It("starts signing requests when its live cluster switches to Local", func() {
+		c := readyCluster(ns, hoglakev1alpha1.AuthModeDisabled)
 		createCatalog(ns, demo)
 		Eventually(catalogReady(ns, demo)).Should(synced())
-		createCatalog(ns, "other", func(c *hoglakev1alpha1.HoglakeCatalog) { c.Spec.Name = demo })
-		Eventually(catalogReady(ns, "other")).Should(haveCondition(metav1.ConditionFalse, "Conflict"))
-		Consistently(catalogReady(ns, demo), time.Second).Should(synced())
+		before := len(fake.Requests())
+		for _, r := range fake.Requests() {
+			Expect(r.Authorization).To(BeEmpty(), r.Method+" "+r.Path)
+		}
 
-		Expect(k8sClient.Delete(ctx, testCatalog(ns, demo))).To(Succeed())
-		Eventually(catalogReady(ns, "other")).Should(synced())
-		Expect(fake.Count("POST", "")).To(Equal(1))
+		updateWith(c, func(c *hoglakev1alpha1.HoglakeCluster) { c.Spec.Auth.Mode = hoglakev1alpha1.AuthModeLocal })
+		Eventually(func() int { return len(fake.Requests()) }).Should(BeNumerically(">", before))
+		Eventually(catalogReady(ns, demo)).Should(synced())
+
+		s := &corev1.Secret{}
+		Expect(k8sClient.Get(ctx, key(ns, "lake-signing-key"), s)).To(Succeed())
+		signer, err := hoglaketoken.DecodeKey(string(s.Data["signingKey"]))
+		Expect(err).NotTo(HaveOccurred())
+		for _, r := range fake.Requests()[before:] {
+			token, ok := strings.CutPrefix(r.Authorization, "Bearer ")
+			Expect(ok).To(BeTrue(), r.Method+" "+r.Path)
+			claims, err := signer.Verify(token)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(claims["cat"]).To(Equal(map[string]any{demo: []any{"admin"}}))
+		}
 	})
 
 	It("signs every request under Local, and sends no token under Disabled", func() {
