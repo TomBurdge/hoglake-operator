@@ -131,7 +131,7 @@ func TestSignMatchesOperatorProvisioner(t *testing.T) {
 	if got := decodeSegment(t, parts[1]); !reflect.DeepEqual(got, jsonRoundTrip(t, claims)) {
 		t.Errorf("claims = %v, want %v", got, claims)
 	}
-	jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.ES256})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -110,7 +110,7 @@ func (k *SigningKey) Sign(claims map[string]any) (string, error) {
 // Verify checks token's ES256 signature against this key and returns its
 // claims. It does not check times or audience.
 func (k *SigningKey) Verify(token string) (map[string]any, error) {
-	jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
+	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.ES256})
 	if err != nil {
 		return nil, err
 	}
