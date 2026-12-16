@@ -415,6 +415,11 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: 'metadata.name must be a DNS-1035 label of at most 57 characters:
+            it names the Services <name>-api and <name>-webui'
+          rule: self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name)
+            <= 57
     served: true
     storage: true
     subresources:
