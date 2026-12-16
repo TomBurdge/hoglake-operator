@@ -51,6 +51,13 @@ manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and Cust
 generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
 	"$(CONTROLLER_GEN)" object:headerFile="hack/boilerplate.go.txt",year=$(YEAR) paths="./..."
 
+# The generated client is committed, so this is not part of generate. The spec is
+# converted to JSON first because oapi-codegen refuses its duplicate YAML keys.
+.PHONY: generate-client
+generate-client: $(LOCALBIN) ## Generate the hoglake API client from third_party/hoglake/openapi.yaml.
+	go run ./hack/yaml2json < third_party/hoglake/openapi.yaml > $(LOCALBIN)/openapi.json
+	go tool oapi-codegen -config hack/oapi-codegen.yaml $(LOCALBIN)/openapi.json
+
 .PHONY: fmt
 fmt: ## Run go fmt against code.
 	go fmt ./...

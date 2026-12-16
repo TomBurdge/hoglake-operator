@@ -1,0 +1,17 @@
+# Applied by oapi-codegen (output-options.overlay) to hoglake's openapi.yaml.
+# The spec declares OpenAPI 3.0.3 but writes some nullable types the 3.1 way
+# (type: [string, "null"]), which oapi-codegen refuses under 3.0.3. Rewrite the
+# ones the generated client reaches in 3.0 form.
+overlay: 1.0.0
+info:
+  title: hoglake openapi.yaml, 3.0 nullable types
+  version: 1.0.0
+actions:
+  - target: $.components.schemas.OperationAuthor.type
+    remove: true
+  - target: $.components.schemas.OperationAuthor
+    update: {type: string, nullable: true}
+  - target: $.components.schemas.OperationMessage.type
+    remove: true
+  - target: $.components.schemas.OperationMessage
+    update: {type: string, nullable: true}
