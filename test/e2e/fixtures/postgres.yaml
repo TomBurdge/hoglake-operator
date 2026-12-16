@@ -1,0 +1,47 @@
+# Development only: a throwaway Postgres for the end-to-end test and the README
+# quickstart. Its data lives in the pod and is lost when the pod goes.
+# For production use a managed Postgres or CloudNativePG.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-creds
+stringData:
+  username: hoglake
+  password: hoglake
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18
+          ports:
+            - {name: postgres, containerPort: 5432}
+          env:
+            - {name: POSTGRES_DB, value: hoglake}
+            - name: POSTGRES_USER
+              valueFrom: {secretKeyRef: {name: pg-creds, key: username}}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: pg-creds, key: password}}
+          readinessProbe:
+            # The entrypoint's temporary init server listens on a Unix socket only: wait for TCP.
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, hoglake]}
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app: postgres}
+  ports:
+    - {name: postgres, port: 5432, targetPort: postgres}

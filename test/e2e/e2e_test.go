@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -270,7 +271,164 @@ var _ = Describe("Manager", Ordered, func() {
 		//    strings.ToLower(<Kind>),
 		// ))
 	})
+
+	Context("hoglake", func() {
+		BeforeAll(func() {
+			_, err := kubectl("create", "ns", e2eNamespace)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		AfterAll(func() {
+			_, _ = kubectl("delete", "ns", e2eNamespace, "--wait=false")
+		})
+
+		AfterEach(func() {
+			if !CurrentSpecReport().Failed() {
+				return
+			}
+			for _, args := range [][]string{
+				{"get", "all,hoglakeclusters,hoglakecatalogs,jobs", "-o", "wide"},
+				{"describe", "hoglakeclusters,hoglakecatalogs"},
+				{"logs", "deploy/lake-api", "--tail=200"},
+				{"get", "events", "--sort-by=.lastTimestamp"},
+			} {
+				out, _ := kubectl(append(args, "-n", e2eNamespace)...)
+				_, _ = fmt.Fprintf(GinkgoWriter, "kubectl %v:\n%s\n", args, out)
+			}
+		})
+
+		It("runs a cluster with auth Disabled", func() {
+			apply(fixture("postgres.yaml"))
+			apply(fixture("s3.yaml"))
+			apply(fixture("s3-bucket.yaml"))
+			_, err := kubectl("wait", "--for=condition=complete", "job/s3-bucket", "-n", e2eNamespace, "--timeout=5m")
+			Expect(err).NotTo(HaveOccurred())
+
+			apply(fixture("cluster.yaml"))
+			Eventually(get("hoglakecluster", "lake", readyStatus), 10*time.Minute, 5*time.Second).Should(Equal("True"))
+			Eventually(get("hoglakecluster", "lake", "{.status.version}")).ShouldNot(BeEmpty())
+		})
+
+		It("creates the catalog in hoglake", func() {
+			apply(fixture("catalog.yaml"))
+			Eventually(get("hoglakecatalog", "demo", readyReason)).Should(Equal("Synced"))
+
+			_, err := kubectl("run", "curl", "-n", e2eNamespace, "--image=curlimages/curl", "--restart=Never",
+				"--command", "--", "sleep", "3600")
+			Expect(err).NotTo(HaveOccurred())
+			_, err = kubectl("wait", "--for=condition=Ready", "pod/curl", "-n", e2eNamespace, "--timeout=3m")
+			Expect(err).NotTo(HaveOccurred())
+
+			status, body := callAPI("/v1/catalogs/demo", "")
+			Expect(status).To(Equal("200"), body)
+			Expect(dataPath(body)).To(Equal("s3://hoglake/demo/"))
+		})
+
+		It("leaves the catalog in hoglake when the object is deleted, and adopts it again", func() {
+			_, err := kubectl("delete", "-n", e2eNamespace, "-f", fixture("catalog.yaml"))
+			Expect(err).NotTo(HaveOccurred())
+			status, body := callAPI("/v1/catalogs/demo", "")
+			Expect(status).To(Equal("200"), body)
+
+			apply(fixture("catalog.yaml"))
+			Eventually(get("hoglakecatalog", "demo", readyReason)).Should(Equal("Synced"))
+		})
+
+		It("switches the cluster to Local and signs the operator's requests", func() {
+			_, err := kubectl("patch", "hoglakecluster", "lake", "-n", e2eNamespace, "--type=merge",
+				"-p", `{"spec":{"auth":{"mode":"Local"}}}`)
+			Expect(err).NotTo(HaveOccurred())
+			authMode := `{.spec.template.spec.containers[0].env[?(@.name=="HOGLAKE_AUTH_MODE")].value}`
+			Eventually(get("deployment", "lake-api", authMode)).Should(Equal("local"))
+			_, err = kubectl("rollout", "status", "deploy/lake-api", "-n", e2eNamespace, "--timeout=10m")
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(get("hoglakecluster", "lake", readyStatus)).Should(Equal("True"))
+
+			token, err := kubectl("exec", "deploy/lake-api", "-n", e2eNamespace, "--",
+				"/app/bin/hoglake-server", "token", "mint", "--operator")
+			Expect(err).NotTo(HaveOccurred())
+			token = lastLine(token)
+
+			// Right after the rollout the old pod may still be in the Service while it shuts down.
+			Eventually(statusOf("/v1/catalogs/demo", "")).Should(Equal("401"))
+			Eventually(statusOf("/v1/catalogs/demo", token)).Should(Equal("200"))
+
+			cmd := exec.Command("kubectl", "apply", "-n", e2eNamespace, "-f", "-")
+			cmd.Stdin = strings.NewReader(`
+apiVersion: hoglake.tomburdge.github.io/v1alpha1
+kind: HoglakeCatalog
+metadata: {name: demo2}
+spec:
+  clusterRef: {name: lake}
+  dataPath: s3://hoglake/demo2/
+`)
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(get("hoglakecatalog", "demo2", readyReason)).Should(Equal("Synced"))
+		})
+	})
 })
+
+const (
+	e2eNamespace = "hoglake-e2e"
+	apiURL       = "http://lake-api.hoglake-e2e.svc.cluster.local:8080"
+	readyStatus  = `{.status.conditions[?(@.type=="Ready")].status}`
+	readyReason  = `{.status.conditions[?(@.type=="Ready")].reason}`
+)
+
+func kubectl(args ...string) (string, error) { return utils.Run(exec.Command("kubectl", args...)) }
+
+func fixture(name string) string { return filepath.Join("test", "e2e", "fixtures", name) }
+
+func apply(path string) {
+	_, err := kubectl("apply", "-n", e2eNamespace, "-f", path)
+	Expect(err).NotTo(HaveOccurred())
+}
+
+// get returns a function for Eventually that reads a jsonpath of an object in the e2e namespace.
+func get(kind, name, jsonpath string) func() string {
+	return func() string {
+		out, _ := kubectl("get", kind, name, "-n", e2eNamespace, "-o", "jsonpath="+jsonpath)
+		return out
+	}
+}
+
+// callAPI calls the hoglake API from the curl pod and returns the HTTP status
+// and body. The status is 000 when curl could not connect.
+func callAPI(path, token string) (status, body string) {
+	args := []string{"exec", "curl", "-n", e2eNamespace, "--", "curl", "-s", "-w", "\nHTTP_STATUS=%{http_code}\n"}
+	if token != "" {
+		args = append(args, "-H", "Authorization: Bearer "+token)
+	}
+	out, _ := kubectl(append(args, apiURL+path)...) // curl exits non-zero when it cannot connect
+	body, rest, found := strings.Cut(out, "\nHTTP_STATUS=")
+	if !found || len(rest) < 3 {
+		return "000", out
+	}
+	return rest[:3], body
+}
+
+// statusOf returns a function for Eventually that calls the API and returns the HTTP status.
+func statusOf(path, token string) func() string {
+	return func() string {
+		status, _ := callAPI(path, token)
+		return status
+	}
+}
+
+func dataPath(catalogJSON string) string {
+	var c struct {
+		DataPath string `json:"data_path"`
+	}
+	Expect(json.Unmarshal([]byte(catalogJSON), &c)).To(Succeed(), catalogJSON)
+	return c.DataPath
+}
+
+func lastLine(s string) string {
+	lines := utils.GetNonEmptyLines(s)
+	Expect(lines).NotTo(BeEmpty())
+	return strings.TrimSpace(lines[len(lines)-1])
+}
 
 // serviceAccountToken returns a token for the specified service account in the given namespace.
 // It uses the Kubernetes TokenRequest API to generate a token by directly sending a request
