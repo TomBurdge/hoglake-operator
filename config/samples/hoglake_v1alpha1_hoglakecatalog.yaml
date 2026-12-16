@@ -1,9 +1,10 @@
 apiVersion: hoglake.tomburdge.github.io/v1alpha1
 kind: HoglakeCatalog
 metadata:
-  labels:
-    app.kubernetes.io/name: hoglake-operator
-    app.kubernetes.io/managed-by: kustomize
-  name: hoglakecatalog-sample
+  name: demo
+  namespace: default
 spec:
-  # TODO(user): Add fields here
+  clusterRef:
+    name: lake
+  dataPath: s3://hoglake/demo/
+  snapshotRetentionSeconds: 86400

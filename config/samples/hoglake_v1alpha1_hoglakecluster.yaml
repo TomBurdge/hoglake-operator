@@ -1,9 +1,22 @@
 apiVersion: hoglake.tomburdge.github.io/v1alpha1
 kind: HoglakeCluster
 metadata:
-  labels:
-    app.kubernetes.io/name: hoglake-operator
-    app.kubernetes.io/managed-by: kustomize
-  name: hoglakecluster-sample
+  name: lake
+  namespace: default
 spec:
-  # TODO(user): Add fields here
+  image: ghcr.io/posthog/hoglake-server:d510e91bddd2d9400718db6f5da76225093e153d
+  postgres:
+    jdbcURL: jdbc:postgresql://postgres:5432/hoglake
+    credentialsSecretRef:
+      name: pg-creds
+  s3:
+    endpoint: http://s3:9000
+    region: us-east-1
+    pathStyle: true
+    credentialsSecretRef:
+      name: s3-creds
+  auth:
+    mode: Disabled
+  webui:
+    enabled: true
+    image: ghcr.io/posthog/hoglake-webui:d510e91bddd2d9400718db6f5da76225093e153d
