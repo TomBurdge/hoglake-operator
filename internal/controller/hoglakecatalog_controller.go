@@ -60,6 +60,10 @@ type HoglakeCatalogReconciler struct {
 	Now func() time.Time
 	// Resync is how often a synced catalog is checked again: hoglake has no change notifications.
 	Resync time.Duration
+
+	// apiReader reads the signing-key Secret from the API server; SetupWithManager
+	// sets it. The manager caches only Secrets' metadata.
+	apiReader client.Reader
 }
 
 // notSynced is why a catalog is not Synced: its Ready reason and message.
@@ -207,8 +211,12 @@ func (r *HoglakeCatalogReconciler) signingKey(ctx context.Context, cluster *hogl
 		return nil, nil
 	}
 	name := render.SigningKeySecretName(cluster)
+	var reader client.Reader = r.Client
+	if r.apiReader != nil {
+		reader = r.apiReader
+	}
 	s := &corev1.Secret{}
-	if err := r.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: name}, s); err != nil {
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: name}, s); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, &notSynced{reason: reasonClusterNotReady, message: fmt.Sprintf("Secret %s not found", name)}
 		}
@@ -312,6 +320,7 @@ func (r *HoglakeCatalogReconciler) syncOptions(ctx context.Context, api *hoglake
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *HoglakeCatalogReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	r.apiReader = mgr.GetAPIReader()
 	indexer := mgr.GetFieldIndexer()
 	if err := indexer.IndexField(context.Background(), &hoglakev1alpha1.HoglakeCatalog{}, catalogKeyIndex,
 		func(o client.Object) []string { return []string{catalogKey(o.(*hoglakev1alpha1.HoglakeCatalog))} }); err != nil {

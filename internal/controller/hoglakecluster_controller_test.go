@@ -250,6 +250,32 @@ var _ = Describe("HoglakeCluster controller", func() {
 		Eventually(serverEnvValue(ns, "HOGLAKE_AUTH_MODE")).Should(Equal("local"))
 	})
 
+	It("never reports the signing key missing while switching to Local", func() {
+		c := createCluster(ns, hoglakev1alpha1.AuthModeDisabled)
+		Eventually(clusterCondition(ns, hoglakev1alpha1.ConditionReady)).ShouldNot(BeNil())
+		watcher, err := client.NewWithWatch(cfg, client.Options{Scheme: k8sClient.Scheme()})
+		Expect(err).NotTo(HaveOccurred())
+		w, err := watcher.Watch(ctx, &hoglakev1alpha1.HoglakeClusterList{}, client.InNamespace(ns))
+		Expect(err).NotTo(HaveOccurred())
+		defer w.Stop()
+
+		updateWith(c, func(c *hoglakev1alpha1.HoglakeCluster) { c.Spec.Auth.Mode = hoglakev1alpha1.AuthModeLocal })
+		// Every status the controller writes passes through the watch; none may say the key it just made is missing.
+		done := time.After(3 * time.Second)
+		for {
+			select {
+			case ev := <-w.ResultChan():
+				if got, ok := ev.Object.(*hoglakev1alpha1.HoglakeCluster); ok {
+					ready := meta.FindStatusCondition(got.Status.Conditions, hoglakev1alpha1.ConditionReady)
+					Expect(ready).NotTo(HaveField("Reason", "SecretNotFound"), "%+v", ready)
+				}
+			case <-done:
+				Expect(k8sClient.Get(ctx, key(ns, "lake-signing-key"), &corev1.Secret{})).To(Succeed())
+				return
+			}
+		}
+	})
+
 	It("is Ready with the server's version once the Deployments are available", func() {
 		c := readyCluster(ns, hoglakev1alpha1.AuthModeDisabled)
 		got := &hoglakev1alpha1.HoglakeCluster{}
