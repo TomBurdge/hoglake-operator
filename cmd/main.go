@@ -9,7 +9,9 @@ package main
 import (
 	"crypto/tls"
 	"flag"
+	"net/http"
 	"os"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -27,6 +29,7 @@ import (
 
 	hoglakev1alpha1 "github.com/TomBurdge/hoglake-operator/api/v1alpha1"
 	"github.com/TomBurdge/hoglake-operator/internal/controller"
+	"github.com/TomBurdge/hoglake-operator/internal/render"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -172,9 +175,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	hoglakeHTTP := &http.Client{Timeout: 10 * time.Second}
 	if err := (&controller.HoglakeClusterReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:     mgr.GetClient(),
+		Scheme:     mgr.GetScheme(),
+		ServerURL:  render.ServerURL,
+		HTTPClient: hoglakeHTTP,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "hoglakecluster")
 		os.Exit(1)

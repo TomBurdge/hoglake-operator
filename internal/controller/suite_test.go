@@ -8,19 +8,23 @@ package controller
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	hoglakev1alpha1 "github.com/TomBurdge/hoglake-operator/api/v1alpha1"
 	// +kubebuilder:scaffold:imports
@@ -35,10 +39,22 @@ var (
 	testEnv   *envtest.Environment
 	cfg       *rest.Config
 	k8sClient client.Client
+	fakes     *fakeHoglakes
 )
+
+// newClusterReconciler is wired to the fake hoglake of the cluster's namespace.
+func newClusterReconciler(c client.Client) *HoglakeClusterReconciler {
+	return &HoglakeClusterReconciler{
+		Client:     c,
+		Scheme:     scheme.Scheme,
+		ServerURL:  func(h *hoglakev1alpha1.HoglakeCluster) string { return fakes.URL(h.Namespace) },
+		HTTPClient: http.DefaultClient,
+	}
+}
 
 func TestControllers(t *testing.T) {
 	RegisterFailHandler(Fail)
+	SetDefaultEventuallyTimeout(10 * time.Second)
 
 	RunSpecs(t, "Controller Suite")
 }
@@ -73,11 +89,26 @@ var _ = BeforeSuite(func() {
 	k8sClient, err = client.New(cfg, client.Options{Scheme: scheme.Scheme})
 	Expect(err).NotTo(HaveOccurred())
 	Expect(k8sClient).NotTo(BeNil())
+
+	By("starting the controllers against fake hoglakes")
+	fakes = newFakeHoglakes()
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+		Scheme:                 scheme.Scheme,
+		Metrics:                metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress: "0",
+	})
+	Expect(err).NotTo(HaveOccurred())
+	Expect(newClusterReconciler(mgr.GetClient()).SetupWithManager(mgr)).To(Succeed())
+	go func() {
+		defer GinkgoRecover()
+		Expect(mgr.Start(ctx)).To(Succeed())
+	}()
 })
 
 var _ = AfterSuite(func() {
 	By("tearing down the test environment")
 	cancel()
+	fakes.Close()
 	err := testEnv.Stop()
 	Expect(err).NotTo(HaveOccurred())
 })
