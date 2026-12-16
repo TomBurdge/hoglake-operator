@@ -186,8 +186,12 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.HoglakeCatalogReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:     mgr.GetClient(),
+		Scheme:     mgr.GetScheme(),
+		ServerURL:  render.ServerURL,
+		HTTPClient: hoglakeHTTP,
+		Now:        time.Now,
+		Resync:     5 * time.Minute,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "hoglakecatalog")
 		os.Exit(1)

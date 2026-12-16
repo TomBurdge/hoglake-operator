@@ -40,7 +40,21 @@ var (
 	cfg       *rest.Config
 	k8sClient client.Client
 	fakes     *fakeHoglakes
+	// mgrClient is the manager's cached client, which serves the controllers' field indexes.
+	mgrClient client.Client
 )
+
+// newCatalogReconciler is wired to the fake hoglake of the cluster's namespace.
+func newCatalogReconciler(c client.Client) *HoglakeCatalogReconciler {
+	return &HoglakeCatalogReconciler{
+		Client:     c,
+		Scheme:     scheme.Scheme,
+		ServerURL:  func(h *hoglakev1alpha1.HoglakeCluster) string { return fakes.URL(h.Namespace) },
+		HTTPClient: http.DefaultClient,
+		Now:        time.Now,
+		Resync:     5 * time.Minute,
+	}
+}
 
 // newClusterReconciler is wired to the fake hoglake of the cluster's namespace.
 func newClusterReconciler(c client.Client) *HoglakeClusterReconciler {
@@ -98,7 +112,9 @@ var _ = BeforeSuite(func() {
 		HealthProbeBindAddress: "0",
 	})
 	Expect(err).NotTo(HaveOccurred())
+	mgrClient = mgr.GetClient()
 	Expect(newClusterReconciler(mgr.GetClient()).SetupWithManager(mgr)).To(Succeed())
+	Expect(newCatalogReconciler(mgr.GetClient()).SetupWithManager(mgr)).To(Succeed())
 	go func() {
 		defer GinkgoRecover()
 		Expect(mgr.Start(ctx)).To(Succeed())
