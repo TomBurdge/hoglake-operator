@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -48,6 +49,19 @@ type HoglakeClusterReconciler struct {
 	ServerURL func(*hoglakev1alpha1.HoglakeCluster) string
 	// HTTPClient calls hoglake.
 	HTTPClient *http.Client
+
+	// apiReader reads Secrets from the API server; SetupWithManager sets it. The
+	// manager caches only Secrets' metadata, so it never holds every Secret in the
+	// cluster, and a Secret this controller just created is visible at once.
+	apiReader client.Reader
+}
+
+// secrets reads Secrets uncached, falling back to Client when SetupWithManager wasn't called.
+func (r *HoglakeClusterReconciler) secrets() client.Reader {
+	if r.apiReader != nil {
+		return r.apiReader
+	}
+	return r.Client
 }
 
 // +kubebuilder:rbac:groups=hoglake.tomburdge.github.io,resources=hoglakeclusters,verbs=get;list;watch;create;update;patch;delete
@@ -138,7 +152,7 @@ func (r *HoglakeClusterReconciler) updateStatus(ctx context.Context, orig, c *ho
 // ensureSigningKey creates the signing-key Secret if it is missing. It never
 // updates it: a new key would invalidate every client token already issued.
 func (r *HoglakeClusterReconciler) ensureSigningKey(ctx context.Context, c *hoglakev1alpha1.HoglakeCluster) error {
-	err := r.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: render.SigningKeySecretName(c)}, &corev1.Secret{})
+	err := r.secrets().Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: render.SigningKeySecretName(c)}, &corev1.Secret{})
 	if !apierrors.IsNotFound(err) {
 		return err
 	}
@@ -171,7 +185,7 @@ func (r *HoglakeClusterReconciler) readSecrets(ctx context.Context, c *hoglakev1
 	}
 	for _, ref := range refs {
 		s := &corev1.Secret{}
-		if err := r.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: ref.name}, s); err != nil {
+		if err := r.secrets().Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: ref.name}, s); err != nil {
 			if apierrors.IsNotFound(err) {
 				return nil, "SecretNotFound", fmt.Sprintf("Secret %s not found", ref.name), nil
 			}
@@ -292,6 +306,7 @@ func (r *HoglakeClusterReconciler) version(ctx context.Context, c *hoglakev1alph
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *HoglakeClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	r.apiReader = mgr.GetAPIReader()
 	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &hoglakev1alpha1.HoglakeCluster{}, secretRefsIndex,
 		func(o client.Object) []string {
 			c := o.(*hoglakev1alpha1.HoglakeCluster)
@@ -307,8 +322,8 @@ func (r *HoglakeClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&hoglakev1alpha1.HoglakeCluster{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
-		Owns(&corev1.Secret{}).
-		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.clustersForSecret)).
+		Owns(&corev1.Secret{}, builder.OnlyMetadata).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.clustersForSecret), builder.OnlyMetadata).
 		Named("hoglakecluster").
 		Complete(r)
 }
