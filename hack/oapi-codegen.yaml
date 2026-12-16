@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oapi-codegen/oapi-codegen/HEAD/configuration-schema.json
+package: hoglakeapi
+output: internal/hoglakeapi/hoglakeapi.gen.go
+generate:
+  models: true
+  client: true
+output-options:
+  include-operation-ids:
+    - createCatalog
+    - getCatalog
+    - getCatalogOptions
+    - patchCatalogOptions
+    - getInstanceInfo
+  # Column and ColumnDef refer to themselves, so oapi-codegen's pruning never drops them although
+  # none of the operations above reach them; they also use 3.1 type lists.
+  exclude-schemas:
+    - Column
+    - ColumnDef
+  # The catalog path parameter and the Catalog schema both want the name Catalog.
+  resolve-type-name-collisions: true
+  overlay:
+    path: hack/oapi-overlay.yaml
