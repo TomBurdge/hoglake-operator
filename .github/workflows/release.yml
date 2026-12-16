@@ -51,8 +51,12 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
 
+      # The notes name the hoglake images this release was tested with (the spec's pin).
       - name: Create the release
-        run: gh release create "$TAG" dist/install.yaml --generate-notes
+        run: |
+          PIN="$(cat third_party/hoglake/PIN)"
+          NOTES="Tested with ghcr.io/posthog/hoglake-server:$PIN and ghcr.io/posthog/hoglake-webui:$PIN."
+          gh release create "$TAG" dist/install.yaml --generate-notes --notes "$NOTES"
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
