@@ -15,7 +15,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 )
 
@@ -134,8 +136,18 @@ var _ = Describe("Validation", func() {
 			Expect(createForTest(u)).To(Succeed())
 			overlay := map[string]any{}
 			Expect(yaml.Unmarshal([]byte(patch), &overlay)).To(Succeed())
-			mergeInto(u.Object, overlay)
-			expectOutcome(k8sClient.Update(ctx, u), wantErr)
+			// The catalog controller writes status too, so retry an update that conflicts with it.
+			var updateErr error
+			Eventually(func() error {
+				Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(u), u)).To(Succeed())
+				mergeInto(u.Object, overlay)
+				updateErr = k8sClient.Update(ctx, u)
+				if apierrors.IsConflict(updateErr) {
+					return updateErr
+				}
+				return nil
+			}).Should(Succeed())
+			expectOutcome(updateErr, wantErr)
 		},
 		Entry("dataPath", `spec: {dataPath: "s3://hoglake/other/"}`, "immutable"),
 		Entry("clusterRef.name", `spec: {clusterRef: {name: other}}`, "immutable"),
