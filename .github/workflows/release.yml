@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    name: Image and install.yaml
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: go.mod
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the operator image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/tomburdge/hoglake-operator:${{ github.ref_name }}
+          labels: org.opencontainers.image.source=https://github.com/TomBurdge/hoglake-operator
+
+      # The tag goes through env, not into the script text, so it can't inject shell.
+      - name: Build install.yaml
+        run: make build-installer IMG="ghcr.io/tomburdge/hoglake-operator:$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+
+      # The notes name the hoglake images this release was tested with (the spec's pin).
+      - name: Create the release
+        run: |
+          PIN="$(cat third_party/hoglake/PIN)"
+          NOTES="Tested with ghcr.io/posthog/hoglake-server:$PIN and ghcr.io/posthog/hoglake-webui:$PIN."
+          gh release create "$TAG" dist/install.yaml --generate-notes --notes "$NOTES"
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

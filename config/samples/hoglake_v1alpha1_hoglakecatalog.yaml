@@ -1,0 +1,10 @@
+apiVersion: hoglake.tomburdge.github.io/v1alpha1
+kind: HoglakeCatalog
+metadata:
+  name: demo
+  namespace: default
+spec:
+  clusterRef:
+    name: lake
+  dataPath: s3://hoglake/demo/
+  snapshotRetentionSeconds: 86400

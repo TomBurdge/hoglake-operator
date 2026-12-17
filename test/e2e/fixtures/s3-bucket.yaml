@@ -1,0 +1,21 @@
+# Development only: makes the bucket hoglake in the fixture S3.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: s3-bucket
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: mc
+          image: docker.io/pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
+          command: [mc, mb, --ignore-existing, s3/hoglake]
+          env:
+            - name: ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: s3-creds, key: accessKey}}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: s3-creds, key: secretKey}}
+            # mc reads the alias s3 from MC_HOST_s3; Kubernetes expands $(VAR) from the entries above.
+            - {name: MC_HOST_s3, value: "http://$(ACCESS_KEY):$(SECRET_KEY)@s3:9000"}

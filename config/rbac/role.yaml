@@ -1,0 +1,68 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - hoglake.tomburdge.github.io
+  resources:
+  - hoglakecatalogs
+  - hoglakeclusters
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - hoglake.tomburdge.github.io
+  resources:
+  - hoglakecatalogs/finalizers
+  - hoglakeclusters/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - hoglake.tomburdge.github.io
+  resources:
+  - hoglakecatalogs/status
+  - hoglakeclusters/status
+  verbs:
+  - get
+  - patch
+  - update

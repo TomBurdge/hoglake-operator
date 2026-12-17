@@ -1,0 +1,46 @@
+# Development only: a throwaway S3 (PGSTY Silo, the maintained MinIO build that
+# hoglake's own compose file pins). Its data lives in the pod and is lost when
+# the pod goes. For production use real S3 or another durable object store.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: s3-creds
+stringData:
+  accessKey: hoglake
+  secretKey: hoglake123
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: s3}
+  template:
+    metadata:
+      labels: {app: s3}
+    spec:
+      containers:
+        - name: silo
+          image: docker.io/pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
+          args: [server, /data]
+          ports:
+            - {name: s3, containerPort: 9000}
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: s3-creds, key: accessKey}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: s3-creds, key: secretKey}}
+          readinessProbe:
+            exec: {command: [mc, ready, local]}
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3
+spec:
+  selector: {app: s3}
+  ports:
+    - {name: s3, port: 9000, targetPort: s3}
