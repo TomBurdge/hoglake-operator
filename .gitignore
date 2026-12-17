@@ -36,3 +36,6 @@ go.work
 
 # Kubeconfig might contain secrets
 *.kubeconfig
+
+# Local design notes and plans; not published
+docs/superpowers/
